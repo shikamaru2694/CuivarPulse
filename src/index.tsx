@@ -273,13 +273,18 @@ function NowPlaying({ state }: { state: PlayerState }) {
   );
 }
 
+// The last search, kept while the panel is closed or on the Library tab, so
+// switching tabs (L1 / R1) doesn't wipe what you typed or found.
+const lastSearch: { query: string; results: Track[] | null; status: string } = { query: "", results: null, status: "" };
+
 // Memo: the search box doesn't re-render with the panel's once-a-second
 // playback updates (its props only change when voice search hears something).
 const Search = memo(function Search({ spoken }: { spoken: { text: string; n: number } | null }) {
-  const [query, setQuery] = useState("");
-  const recovery = useLostKeyRecovery(setQuery);
-  const [results, setResults] = useState<Track[] | null>(null);
-  const [status, setStatus] = useState("");
+  const [query, setQuery] = useState(lastSearch.query);
+  const recovery = useLostKeyRecovery(setQuery, useQuickAccessVisible());
+  const [results, setResults] = useState<Track[] | null>(lastSearch.results);
+  const [status, setStatus] = useState(lastSearch.status);
+  useEffect(() => { Object.assign(lastSearch, { query, results, status }); }, [query, results, status]);
 
   const run = async (text = query) => {
     if (!text.trim()) return;
