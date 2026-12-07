@@ -7,13 +7,14 @@ import {
   PanelSection, PanelSectionRow, SliderField, TextField, Focusable, DialogButton, ButtonItem, Field,
   staticClasses, GamepadButton, ConfirmModal, showModal,
 } from "@decky/ui";
-import { useEffect, useRef, useState, CSSProperties } from "react";
+import { memo, useEffect, useRef, useState, CSSProperties } from "react";
 import { FaMusic, FaDownload, FaCheck, FaListUl, FaPlus, FaCog } from "react-icons/fa";
 import {
   MdRepeat, MdRepeatOne, MdShuffle, MdSkipPrevious, MdSkipNext, MdPlayArrow, MdPause, MdPlaylistAdd,
   MdDownload, MdDownloadDone, MdDownloading, MdVolumeUp, MdVolumeOff, MdMic, MdTv, MdMusicNote, MdFullscreen,
 } from "react-icons/md";
 import { Disc } from "./disc";
+import { isTyping, useLostKeyRecovery } from "./typing";
 import { Fullscreen, FULLSCREEN_ROUTE, PANEL_SIZE, PixelScreen, gameRunning, openFullscreen, usePixelVideo } from "./pixel";
 import { api, Track, PlayerState, LibraryInfo, artistNames, formatTime, formatBytes, usePlayerState, useLibrary } from "./api";
 import {
@@ -43,7 +44,13 @@ const styles: Record<string, CSSProperties> = {
   warn: { fontSize: 12, width: "100%", lineHeight: 1.4 },
   error: { fontSize: 12, color: "#ffb4a8", width: "100%" },
   libArt: { width: 40, height: 40, borderRadius: 4, objectFit: "cover", background: "#1d1d1d", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center" },
-  tabBar: { display: "flex", gap: 6, width: "100%", padding: 3, borderRadius: 10, background: "rgba(255,255,255,0.06)", boxSizing: "border-box" },
+  tabRow: { display: "flex", alignItems: "center", gap: 6, width: "100%" },
+  tabBar: { display: "flex", gap: 6, flex: 1, minWidth: 0, padding: 3, borderRadius: 10, background: "rgba(255,255,255,0.06)", boxSizing: "border-box" },
+  // Steam-style shoulder button hint (L1 / R1); dimmed when there's no tab that way.
+  bumper: {
+    flexShrink: 0, fontSize: 10, fontWeight: 700, letterSpacing: 0.3, padding: "2px 5px", borderRadius: 4,
+    border: "1px solid rgba(255,255,255,0.45)", color: "#fff", lineHeight: 1.2,
+  },
   tab: { minWidth: 0, width: "100%", padding: "6px 0", borderRadius: 8, fontSize: 14, fontWeight: 600, background: "transparent", color: "#fff", opacity: 0.7, boxShadow: "none" },
   tabActive: { background: "rgba(255,255,255,0.16)", opacity: 1 },
   tabFocused: { outline: "2px solid #1a9fff", outlineOffset: -2, opacity: 1, color: "#fff", background: "rgba(26,159,255,0.25)" },
@@ -266,8 +273,11 @@ function NowPlaying({ state }: { state: PlayerState }) {
   );
 }
 
-function Search({ spoken }: { spoken: { text: string; n: number } | null }) {
+// Memo: the search box doesn't re-render with the panel's once-a-second
+// playback updates (its props only change when voice search hears something).
+const Search = memo(function Search({ spoken }: { spoken: { text: string; n: number } | null }) {
   const [query, setQuery] = useState("");
+  const recovery = useLostKeyRecovery(setQuery);
   const [results, setResults] = useState<Track[] | null>(null);
   const [status, setStatus] = useState("");
 
@@ -298,7 +308,9 @@ function Search({ spoken }: { spoken: { text: string; n: number } | null }) {
           placeholder="Songs, artists…"
           value={query}
           onChange={e => setQuery(e.target.value)}
-          onKeyDown={e => { if (e.key === "Enter") run(); }}
+          onFocus={recovery.onFocus}
+          onKeyDown={e => { recovery.onKeyDown(e); if (e.key === "Enter") run(); }}
+          onKeyUp={recovery.onKeyUp}
         />
       </PanelSectionRow>
       <PanelSectionRow>
@@ -318,7 +330,7 @@ function Search({ spoken }: { spoken: { text: string; n: number } | null }) {
       )}
     </PanelSection>
   );
-}
+});
 
 // Shows 6 songs, with "Show more" expanding to 12.
 function ExpandableList({ tracks, keyPrefix, resetKey, onPlay }: {
@@ -454,10 +466,21 @@ function PlayerTab({ state, spoken }: { state: PlayerState | null; spoken: { tex
   );
 }
 
+const TABS = [["player", "Player"], ["library", "Library"]] as const;
+
+// L1 / R1 pressed on the title bar (it sits outside the panel's content):
+// passed on to the panel, which owns the tabs.
+const bumpers = new EventTarget();
+
+function isBumper(event: CustomEvent<{ button: number }>) {
+  const button = event.detail?.button;
+  return button === GamepadButton.BUMPER_LEFT || button === GamepadButton.BUMPER_RIGHT;
+}
+
 function Panel() {
   const state = usePlayerState();
   const [info] = useLibrary();
-  const [tab, setTab] = useState("player");
+  const [tab, setTab] = useState<(typeof TABS)[number][0]>("player");
   const voice = useVoiceSearch(() => setTab("player"));
 
   // Messages from the background player (download problems, limit reached).
@@ -466,11 +489,30 @@ function Panel() {
     return () => removeEventListener("notice", listener);
   }, []);
 
-  // Our own two-button tab bar: no L1/R1 hints, no fixed height, the panel
-  // scrolls as one page. D-pad left/right moves between the two tabs.
+  // Our own tab bar (no fixed height: the panel scrolls as one page). D-pad
+  // left/right moves between the tabs; L1 / R1 switch from anywhere in the
+  // panel, stopping at the first and last tab like Steam's own tabs. Only while
+  // the panel has focus (never in a game), and never while typing.
+  const tabIndex = TABS.findIndex(([id]) => id === tab);
+  const step = (button: number) => setTab(current => {
+    const next = TABS.findIndex(([id]) => id === current) + (button === GamepadButton.BUMPER_RIGHT ? 1 : -1);
+    return next >= 0 && next < TABS.length ? TABS[next][0] : current;
+  });
+  useEffect(() => {
+    const listener = (event: Event) => step((event as CustomEvent<number>).detail);
+    bumpers.addEventListener("press", listener);
+    return () => bumpers.removeEventListener("press", listener);
+  }, []);
+  const onButtonDown = (event: CustomEvent<{ button: number }>) => {
+    if (isBumper(event)) {
+      if (!isTyping(event)) step(event.detail.button);
+      return;
+    }
+    voice.onButtonDown(event);
+  };
   return (
     <Focusable
-      onButtonDown={voice.onButtonDown as any}
+      onButtonDown={onButtonDown as any}
       onButtonUp={voice.onButtonUp as any}
       onOptionsButton={() => {}}
       onOptionsActionDescription="Hold: voice search"
@@ -484,11 +526,15 @@ function Panel() {
       )}
       {state && state.engine.state !== "ready" && <EngineBanner engine={state.engine} />}
       <PanelSection>
-        <Focusable style={styles.tabBar} flow-children="horizontal">
-          {([["player", "Player"], ["library", "Library"]] as const).map(([id, title]) => (
-            <TabButton key={id} active={tab === id} onClick={() => setTab(id)}>{title}</TabButton>
-          ))}
-        </Focusable>
+        <div style={styles.tabRow}>
+          <span style={{ ...styles.bumper, opacity: tabIndex > 0 ? 0.85 : 0.3 }}>L1</span>
+          <Focusable style={styles.tabBar} flow-children="horizontal">
+            {TABS.map(([id, title]) => (
+              <TabButton key={id} active={tab === id} onClick={() => setTab(id)}>{title}</TabButton>
+            ))}
+          </Focusable>
+          <span style={{ ...styles.bumper, opacity: tabIndex < TABS.length - 1 ? 0.85 : 0.3 }}>R1</span>
+        </div>
       </PanelSection>
       {tab === "player" ? <PlayerTab state={state} spoken={voice.spoken} /> : <Library info={info} state={state} />}
     </Focusable>
@@ -584,7 +630,7 @@ function useVoiceSearch(onHeard: () => void) {
 
   const isY = (event: VoiceEvent) => event.detail?.button === GamepadButton.OPTIONS;
   const onButtonDown = (event: VoiceEvent) => {
-    if (!isY(event) || holding.current || phaseRef.current === "thinking" || phaseRef.current === "downloading") return;
+    if (!isY(event) || isTyping(event) || holding.current || phaseRef.current === "thinking" || phaseRef.current === "downloading") return;
     holding.current = true;
     starting.current = start().catch(() => false);
   };
@@ -621,8 +667,11 @@ function TabButton({ active, onClick, children }: { active: boolean; onClick: ()
 }
 
 function TitleBar() {
+  const onButtonDown = (event: CustomEvent<{ button: number }>) => {
+    if (isBumper(event)) bumpers.dispatchEvent(new CustomEvent("press", { detail: event.detail.button }));
+  };
   return (
-    <Focusable style={styles.titleBar} flow-children="horizontal">
+    <Focusable style={styles.titleBar} flow-children="horizontal" onButtonDown={onButtonDown as any}>
       <div className={staticClasses.Title} style={{ padding: 0 }}>Cuivar Pulse</div>
       <DialogButton style={styles.gear} onClick={openSettings} aria-label="Settings">
         <FaCog />

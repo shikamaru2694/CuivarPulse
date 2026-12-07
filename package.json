@@ -1,6 +1,6 @@
 {
   "name": "cuivar-pulse",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Ad-free music player for handhelds: controller lights and rumble synced to the beat (Decky Loader plugin)",
   "type": "module",
   "private": true,

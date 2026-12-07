@@ -47,7 +47,7 @@ The song's music video as pixel art, fullscreen on the Legion Go S. Here's the s
 - **Plays over your games.** Music runs in the background; open the Quick Access Menu (`…`) any time to control it.
 - **No ads, no account.** Search songs and artists and play them straight away. When the queue ends, a radio of similar songs keeps it going.
 - **Voice search.** Hold **Y**, say a song, let go. Speech is turned into text on your device (offline Whisper model); your voice never leaves it. One-time 135 MB download the first time you use it, removable in Settings.
-- **Made for controllers.** Everything works with the D-pad and buttons. Press **X** on any song for options (play next, add to playlist, download).
+- **Made for controllers.** Everything works with the D-pad and buttons. **L1 / R1** switch between Player and Library, and **X** on any song opens its options (play next, add to playlist, download).
 - **Seek on the disc.** Drag the ring around the artwork to jump through a song, or highlight it and press D-pad **left / right** for −10 s / +10 s.
 - **Playlists and offline downloads.** Downloaded songs play without internet. Set a download limit (by songs or storage) in Settings; Cuivar reminds you when you're close and suggests songs you haven't played in 30 days.
 - **Separate music volume.** Turn the music down without touching your game's sound.
