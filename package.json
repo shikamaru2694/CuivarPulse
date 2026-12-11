@@ -1,7 +1,10 @@
 {
   "name": "cuivar-pulse",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Ad-free music player for handhelds: controller lights and rumble synced to the beat (Decky Loader plugin)",
+  "repository": "https://github.com/shikamaru2694/CuivarPulse",
+  "homepage": "https://github.com/shikamaru2694/CuivarPulse#readme",
+  "bugs": "https://github.com/shikamaru2694/CuivarPulse/issues",
   "type": "module",
   "private": true,
   "license": "GPL-3.0",
